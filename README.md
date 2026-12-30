@@ -21,7 +21,8 @@
 ├── config/                  Asterisk 配置模板（拨号计划、PJSIP、Quectel 驱动、CDR、HTTP）
 ├── scripts/                 通知与维护脚本（Telegram/Bark/Webhook、录音归档、看门狗、vCard 导入）
 ├── tests/                   脱敏后的基础单元测试（python -m unittest discover -s tests）
-├── docker-compose.yml       部署编排（host 网络）
+├── .github/workflows/       GitHub Actions：ci.yml（语法检查+单元测试）、docker-publish.yml（构建并推送 GHCR 镜像）
+├── docker-compose.yml       部署编排（host 网络，默认拉取 GHCR 镜像）
 ├── Dockerfile               参考构建文件（FROM ghcr.io/myleo1/simgo:2.0）
 ├── .env.example             环境变量模板
 ├── .simgo-archive.conf.example  宿主机录音归档配置示例
@@ -39,23 +40,23 @@
 
 ## 快速开始
 
-### 1. 获取镜像
+### 1. 镜像（默认自动拉取，无需手动获取）
 
-从本仓库 Releases 下载 `simgo-ec20-4.4.tar`，或自行构建：
+`docker-compose.yml` 默认使用 GHCR 镜像 `ghcr.io/parmdorua/simgo-ec20:latest`，`docker compose up -d` 会自动拉取。镜像由 GitHub Actions 在 `main` 分支更新时用本仓库 `Dockerfile` 分层构建并推送，同时打 `latest` 与版本号 tag（如 `4.4`），**以后升级不需要改 compose**。
 
-```bash
-docker build -t simgo-ec20:latest .
-```
-
-（`Dockerfile` 基于上游镜像 `ghcr.io/myleo1/simgo:2.0`；如果上游镜像不可用，请直接使用 Release 中的预编译 tar。）
-
-### 2. 载入镜像
+离线环境可从本仓库 Releases 下载 `simgo-ec20-4.4.tar`，载入后在 `.env` 里设置 `SIMGO_IMAGE=simgo-ec20:latest` 与 `SIMGO_PULL_POLICY=never`：
 
 ```bash
 docker load -i simgo-ec20-4.4.tar
 ```
 
-### 3. 准备配置
+也可以自行构建（基于上游镜像 `ghcr.io/myleo1/simgo:2.0`）：
+
+```bash
+docker build -t simgo-ec20:latest .   # 自行构建时同样需在 .env 设置 SIMGO_IMAGE / SIMGO_PULL_POLICY
+```
+
+### 2. 准备配置
 
 ```bash
 cp .env.example .env
@@ -74,14 +75,14 @@ cp .env.example .env
 
 其余变量（端口、录音、Telegram、Web Push 联系地址等）均为可选，详见 `.env.example` 注释与下方配置说明。
 
-### 4. 启动
+### 3. 启动
 
 ```bash
-docker compose up -d
-docker logs -f simgo   # 查看启动日志（自动识别模组、渲染配置、启动服务）
+docker compose up -d        # 自动拉取最新镜像并启动（compose 已设 pull_policy: always）
+docker logs -f simgo        # 查看启动日志（自动识别模组、渲染配置、启动服务）
 ```
 
-### 5. 访问
+### 4. 访问
 
 - 网页控制台：`http://<NAS_IP>:8088`（页内登录）
 - 网页控制台 + 网页电话：`https://<NAS_IP>:8443`（4 个标签：拨号 / 最近通话 / 消息 / 仪表盘）
@@ -140,6 +141,8 @@ docker logs -f simgo   # 查看启动日志（自动识别模组、渲染配置�
 | `WECHAT_WORK_API` / `WECHAT_WORK_TOKEN` / `WECHAT_WORK_TO` | 否 | 空 | 企业微信通知（三项都填才启用） |
 | `WEB_SESSION_SECRET` | 否 | 自动生成 | 登录会话签名密钥；留空时保存到 `./data/session.key` |
 | `VAPID_SUBJECT` | 否 | `mailto:simgo@example.com` | Web Push 联系地址；不能包含 `localhost` |
+| `SIMGO_IMAGE` | 否 | `ghcr.io/parmdorua/simgo-ec20:latest` | 镜像地址；离线用本地 tar 或回滚版本时修改 |
+| `SIMGO_PULL_POLICY` | 否 | `always` | 镜像拉取策略；离线部署设为 `never` |
 
 ## 端口占用（host 网络）
 
@@ -160,7 +163,12 @@ docker logs -f simgo   # 查看启动日志（自动识别模组、渲染配置�
 | `./certs` | `/etc/asterisk/certs` | 自动生成的 TLS 证书（`ca.pem`/`ca.key` 本地 CA，`asterisk.pem`/`asterisk.key` 服务器证书；旧文件可能留有 `.bak-时间戳`） |
 | `./data` | `/var/lib/simgo` | `simgo.db`、`settings.json`（VAPID 密钥/推送订阅/通知规则）、`session.key`、`discovery.log` 等 |
 
-以上目录均在首次启动时自动创建；升级镜像时直接 `docker load` 新包并 `docker compose up -d --force-recreate`，数据与证书保留。compose 中镜像固定写 `simgo-ec20:latest`，发布包加载后即带 `latest` 标签，**以后升级无需再改 compose 里的版本号**。升级到 4.2 后已有登录会话会失效一次（会话签名绑定密码指纹），重新登录即可。
+以上目录均在首次启动时自动创建；数据与证书在升级时保留。升级方式（不需要修改 compose）：
+
+- **在线（默认）**：`docker compose pull && docker compose up -d --force-recreate`；群晖 Container Manager 等图形界面里直接点「重新部署」即可。compose 已设 `pull_policy: always`，会自动拉取最新 `latest`；需要回滚时在 `.env` 设 `SIMGO_IMAGE=ghcr.io/parmdorua/simgo-ec20:4.4` 再部署。
+- **离线**：`docker load -i simgo-ec20-<版本>.tar` 后 `docker compose up -d --force-recreate`（`.env` 中需设 `SIMGO_IMAGE=simgo-ec20:latest`、`SIMGO_PULL_POLICY=never`）。
+
+升级到 4.2 后已有登录会话会失效一次（会话签名绑定密码指纹），重新登录即可。
 
 ## 常见问题
 
@@ -169,6 +177,7 @@ docker logs -f simgo   # 查看启动日志（自动识别模组、渲染配置�
 - **iPhone 打不开 https://IP:8443**：先按上文安装并信任 `simgo-ca.cer`。
 - **iPhone 收不到 Web 通知**：确认已重新「添加到主屏幕」并从图标启动、系统通知权限已允许、非静音/专注模式；在仪表盘点「发送测试通知」查看具体报错。
 - **端口冲突**：host 网络下直接占用宿主机端口，可在 `.env` 修改 `WEB_PORT` / `WEB_HTTPS_PORT` 后重建容器。
+- **拉不动 GHCR 镜像**：确认 NAS 能访问 `ghcr.io`；必要时为 Docker 配置镜像加速。完全离线时改用 Release 的 `simgo-ec20-<版本>.tar`（`docker load` 后在 `.env` 设 `SIMGO_IMAGE=simgo-ec20:latest`、`SIMGO_PULL_POLICY=never`）。
 
 ## 宿主机辅助脚本（可选）
 

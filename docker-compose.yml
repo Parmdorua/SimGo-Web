@@ -12,10 +12,19 @@
 #   - HTTPS 自签证书自动生成，提供 /simgo-ca.cer 供 iPhone 安装信任
 #
 # 部署（在本文件所在目录执行）：
-#   docker load -i simgo-ec20-4.4.tar   # 镜像标签为 simgo-ec20:latest，升级无需改本文件
 #   cp .env.example .env        # 首次部署；已有 .env 直接修改
 #   # 编辑 .env：必填 PJSIP_EXTEN / PJSIP_SECRET / LOCAL_NET / EXTERNAL_MEDIA_ADDRESS / WEB_PASSWORD
-#   docker compose up -d --force-recreate
+#   docker compose up -d        # 自动从 GHCR 拉取镜像 ghcr.io/parmdorua/simgo-ec20:latest
+#
+# 升级（不需要改本文件）：
+#   docker compose pull && docker compose up -d --force-recreate
+#   （本文件已设 pull_policy: always，群晖 Container Manager 里直接点「重新部署」即可拉到最新 latest）
+#   回滚到某个版本：在 .env 里设 SIMGO_IMAGE=ghcr.io/parmdorua/simgo-ec20:4.4 后重新部署
+#
+# 离线部署（NAS 无法访问 ghcr.io 时）：
+#   从 Release 下载 simgo-ec20-<版本>.tar → docker load -i simgo-ec20-<版本>.tar
+#   再在 .env 里设置 SIMGO_IMAGE=simgo-ec20:latest 与 SIMGO_PULL_POLICY=never
+#   （镜像由 GitHub Actions 从仓库 Dockerfile 分层构建并推送 GHCR，无需在本机打包上传）
 #
 # 访问入口（host 网络，端口直接开在 NAS 上）：
 #   网页控制台  http://<NAS_IP>:8088       页内登录
@@ -47,7 +56,11 @@
 
 services:
   simgo:
-    image: simgo-ec20:latest
+    # 默认从 GHCR 拉取镜像（GitHub Actions 在 main 分支更新时自动构建并推送 latest 与版本 tag）。
+    # 离线使用本地 tar 镜像时，在 .env 设置 SIMGO_IMAGE=simgo-ec20:latest 与 SIMGO_PULL_POLICY=never。
+    image: ${SIMGO_IMAGE:-ghcr.io/parmdorua/simgo-ec20:latest}
+    # 每次启动/重新部署都向 GHCR 确认并拉取最新 latest；离线本地镜像需搭配 SIMGO_PULL_POLICY=never
+    pull_policy: ${SIMGO_PULL_POLICY:-always}
     container_name: simgo
     # 异常退出/重启自动拉起；手动停止后不拉起
     restart: unless-stopped
