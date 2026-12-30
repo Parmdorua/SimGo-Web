@@ -21,7 +21,7 @@ MONITOR_DIR="${DEPLOY_DIR}/spool/monitor"
 LOG_FILE="${DEPLOY_DIR}/logs/recordings-archive.log"
 CONFIG_FILE="${DEPLOY_DIR}/.simgo-archive.conf"
 
-# ==== 配置（由 setup.sh 生成 <部署目录>/.simgo-archive.conf 注入）====
+# ==== 配置（在 <部署目录>/.simgo-archive.conf 中填写，可参考 .simgo-archive.conf.example；该文件已被 .gitignore 忽略）====
 ARCHIVE_DIR=""
 LOCAL_KEEP_DAYS=0
 LOCAL_MAX_MB=0
@@ -130,6 +130,11 @@ apply_cleanup() {
 # ---------- --watch 常驻守护 ----------
 
 watch_loop() {
+    if ! command -v inotifywait >/dev/null 2>&1; then
+        echo "错误：未找到 inotifywait，无法使用 --watch 实时监听。请安装 inotify-tools（Debian/Ubuntu: apt-get install -y inotify-tools），或改用 --scan 定时扫描。" >&2
+        log "错误：未安装 inotifywait（inotify-tools），--watch 无法启动；可改用 --scan"
+        exit 1
+    fi
     if is_watch_running; then
         echo "archive-recordings.sh --watch 已在运行，退出"
         exit 0

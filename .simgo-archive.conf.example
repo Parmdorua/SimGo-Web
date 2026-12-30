@@ -1,0 +1,7 @@
+# 复制为 .simgo-archive.conf 后按需修改；该文件已被 .gitignore 忽略
+# 录音归档目录（NAS 上已挂载的目录；留空 = 不归档，录音仅保存在 spool/monitor 本地）
+ARCHIVE_DIR=""
+
+# 本地录音保留策略：0 = 不限制
+LOCAL_KEEP_DAYS=0      # 归档后本地保留天数
+LOCAL_MAX_MB=0         # 本地 monitor 目录大小上限（MB），超出删除最旧文件

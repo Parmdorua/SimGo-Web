@@ -1,0 +1,107 @@
+# =====================================================================
+# SimGo — 单容器：Asterisk + chan_quectel-lts + Web 控制台 + 网页 WebRTC 电话
+#
+# 功能概览：
+#   - 把 Quectel EC20/EC25 等 LTE 模组的语音与短信接入局域网：SIP 软电话 + 浏览器网页电话（WebRTC）
+#   - Web 控制台（仅 Python 标准库，无第三方依赖）：拨号、最近通话与录音、消息/短信、仪表盘
+#   - 多模组支持：启动时自动识别 AT 串口与 UAC 声卡（UAC 走 ALSA 数字音频），无需手写设备号
+#   - 模组管理：启用/停用（飞行模式 AT+CFUN）、信号与状态、流量统计、主机网络诊断、操作日志
+#   - 通知中心：来电/未接/短信/模组状态等规则，支持 Telegram、Bark、通用 Webhook、企业微信，
+#     以及 Web App 系统通知（Web Push：VAPID + aes128gcm）
+#   - PWA：可添加到手机主屏幕独立运行；页内登录（30 天会话 Cookie，API 兼容 HTTP Basic）
+#   - HTTPS 自签证书自动生成，提供 /simgo-ca.cer 供 iPhone 安装信任
+#
+# 部署（在本文件所在目录执行）：
+#   docker load -i simgo-ec20-4.4.tar   # 镜像标签为 simgo-ec20:latest，升级无需改本文件
+#   cp .env.example .env        # 首次部署；已有 .env 直接修改
+#   # 编辑 .env：必填 PJSIP_EXTEN / PJSIP_SECRET / LOCAL_NET / EXTERNAL_MEDIA_ADDRESS / WEB_PASSWORD
+#   docker compose up -d --force-recreate
+#
+# 访问入口（host 网络，端口直接开在 NAS 上）：
+#   网页控制台  http://<NAS_IP>:8088       页内登录
+#   网页控制台  https://<NAS_IP>:8443      4 个底部标签：拨号 / 最近通话 / 消息 / 仪表盘
+#   网页电话    https://<NAS_IP>:8443      浏览器只允许 HTTPS 使用麦克风
+#   电脑首次打开自签 HTTPS 点“继续前往”；iPhone Safari 需先装证书：
+#     用手机访问 http://<NAS_IP>:8088/simgo-ca.cer → 设置里安装描述文件
+#     → 设置→通用→关于本机→证书信任设置 打开完全信任
+#
+# 主屏幕 Web App 与系统通知（iOS 16.4+）：
+#   1) iPhone Safari 打开 https://<NAS_IP>:8443 → 分享 → 「添加到主屏幕」
+#   2) 从主屏幕图标启动 → 仪表盘 → 通知设置 → 打开「Web App 通知」并允许通知
+#   3) 点「发送测试通知」验证；来电/短信等命中规则时同时推送系统通知
+#   - 必须 HTTPS 且从主屏幕图标启动（普通 Safari 标签页不支持 Web Push，静音/专注模式可能不出声）
+#   - 推送密钥（VAPID）与设备订阅保存在 ./data（settings.json），重建容器后沿用，无需重新授权
+#   - 登录会话密钥保存在 ./data/session.key（也可用环境变量 WEB_SESSION_SECRET 指定）
+#
+# ⚠️ host 网络下会占用 NAS 的以下端口（部署其它服务请避开；端口可在 .env 修改）：
+#   TCP 8088           Web 控制台 HTTP（0.0.0.0）
+#   TCP 8443           Web 控制台 HTTPS + 网页电话（0.0.0.0）
+#   TCP 52060          PJSIP over TLS（SIP 信令，0.0.0.0）
+#   UDP 42077-42126    RTP 媒体（0.0.0.0）
+#   TCP 127.0.0.1:52061 Asterisk 内置 HTTP/WebSocket（仅本机回环，不对外；网页电话 WS 反向代理）
+#
+# 排查：compose 的 environment 只列非敏感默认值，实际值来自 .env
+#       （`docker compose config` 可查看最终配置，含密码勿外传）。
+# ⚠️ .env 含密码/Token，不要提交到 Git，也不要随镜像外传。
+# =====================================================================
+
+services:
+  simgo:
+    image: simgo-ec20:latest
+    container_name: simgo
+    # 异常退出/重启自动拉起；手动停止后不拉起
+    restart: unless-stopped
+    # host 网络：直通模组 USB/声卡并让 Asterisk 看到真实局域网 IP；
+    # 代价是直接占用宿主机端口（见文件顶部清单），不存在 ports: 映射段。
+    network_mode: host
+    # 外挂环境变量文件：密码/Token 等敏感值只放这里
+    env_file:
+      - .env
+    # 可见的运行参数（非敏感）：默认值直接列在这里便于排查，实际值仍可在 .env 覆盖。
+    # 注意：environment 优先级高于 env_file；密码类（PJSIP_SECRET/WEB_PASSWORD/TG_*）刻意不列出。
+    environment:
+      # 端口：${VAR:-默认值} 会读取 .env，未设置时用这里的默认值
+      WEB_PORT: ${WEB_PORT:-8088}              # 控制台 HTTP
+      WEB_HTTPS_PORT: ${WEB_HTTPS_PORT:-8443}  # 控制台 HTTPS + 网页电话
+      # 其他运行参数
+      WEB_USER: ${WEB_USER:-admin}
+      PJSIP_EXTEN: ${PJSIP_EXTEN:-}
+      LOCAL_NET: ${LOCAL_NET:-}
+      EXTERNAL_MEDIA_ADDRESS: ${EXTERNAL_MEDIA_ADDRESS:-}
+      REC_FORMAT: ${REC_FORMAT:-wav}
+      RECORDING_ENABLED: ${RECORDING_ENABLED:-yes}
+      # 网页登录会话签名密钥（可选）：留空时首次启动自动生成并保存到 ./data/session.key
+      WEB_SESSION_SECRET: ${WEB_SESSION_SECRET:-}
+      # Web Push 的 VAPID 联系地址（可选）：留空用默认 mailto:simgo@example.com；不能含 localhost
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-}
+      # 自动识别失败时的回退设备（通常留空即可）
+      AT_PORT: ${AT_PORT:-}
+      ALSA_DEV: ${ALSA_DEV:-}
+    # 只挂「运行时会产生/需要留存」的目录；app/config/scripts 由镜像自带
+    volumes:
+      # 自动识别模组：让容器看到宿主 /dev 下动态出现的 ttyUSB* 与声卡节点
+      - /dev:/dev
+      - /dev/pts:/dev/pts
+      - /dev/shm:/dev/shm
+      # Asterisk 日志：messages.log、cdr-csv/Master.csv（Web 控制台的通话记录来源）
+      - ./logs:/var/log/asterisk
+      # 运行时数据：通话录音在 ./spool/monitor/
+      - ./spool:/var/spool/asterisk
+      # TLS 证书：首次启动自动生成并落到宿主机，重建容器沿用同一张证书
+      - ./certs:/etc/asterisk/certs
+      # Web 控制台数据：simgo.db（短信/未接/通知规则/操作日志/流量采样）+ settings.json（通知规则、
+      # Web Push VAPID 密钥与设备订阅）+ session.key（登录会话密钥）+ discovery.log + 录音转码缓存
+      - ./data:/var/lib/simgo
+    # 自动识别全部 Quectel 模组（不使用 privileged）：
+    #   挂载 /dev 后由 discover_modems.py 扫描 ttyUSB，按 VID=2c7c + AT 应答确认 AT 口并匹配 UAC 声卡。
+    #   device_cgroup_rules 只放行：188 = /dev/ttyUSB*、116 = /dev/snd/*
+    #   需要 Docker Engine/Compose 20.10+。
+    device_cgroup_rules:
+      - 'c 188:* rwm'   # /dev/ttyUSB*
+      - 'c 116:* rwm'   # /dev/snd/*
+    # 日志限 10MB × 3，防止长期运行占满磁盘
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

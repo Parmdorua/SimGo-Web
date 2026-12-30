@@ -35,6 +35,19 @@ def load_config():
     return config
 
 
+def decode_caller_arg(value):
+    """解码发送方参数：'b64:<base64>' 按 Base64(UTF-8) 还原（兼容明文旧参数）。
+    仅去除控制字符并截断到 64 字符，避免 shell 侧处理原始内容，也保留中文/字母发送方 ID。"""
+    v = (value or "").strip()
+    if v.startswith("b64:"):
+        try:
+            v = base64.b64decode(v[4:], validate=True).decode("utf-8", errors="replace")
+        except Exception:
+            v = ""
+    v = "".join(ch for ch in v if ch.isprintable())
+    return v.strip()[:64]
+
+
 def decode_sms(b64_content):
     try:
         b64_content = b64_content.strip()
@@ -118,19 +131,20 @@ def send_telegram(
             f"{safe_content}"
         )
 
-        # Telegram 回复按钮
-        reply_markup = {
-            "inline_keyboard": [
-                [
-                    {
-                        "text": "↩️ 回复",
-                        "callback_data": (
-                            f"reply:{device}:{cid}"
-                        ),
-                    }
+        # Telegram 回复按钮（callback_data 上限 64 字节，发送方含中文时可能超限，超限就不带按钮）
+        cb_data = f"reply:{device}:{cid}"
+        reply_markup = None
+        if len(cb_data.encode("utf-8")) <= 64:
+            reply_markup = {
+                "inline_keyboard": [
+                    [
+                        {
+                            "text": "↩️ 回复",
+                            "callback_data": cb_data,
+                        }
+                    ]
                 ]
-            ]
-        }
+            }
 
         url = (
             "https://api.telegram.org/"
@@ -141,11 +155,12 @@ def send_telegram(
             "chat_id": chat_id,
             "text": message,
             "parse_mode": "HTML",
-            "reply_markup": json.dumps(
+        }
+        if reply_markup:
+            data["reply_markup"] = json.dumps(
                 reply_markup,
                 ensure_ascii=False,
-            ),
-        }
+            )
 
         proxies = None
 
@@ -350,13 +365,13 @@ if __name__ == "__main__":
 
         print(
             f"Usage: {sys.argv[0]} "
-            "<caller_id> <base64_message> <device>",
+            "<caller_id|b64:base64> <base64_message> <device>",
             file=sys.stderr,
         )
 
         sys.exit(1)
 
-    caller_id = sys.argv[1]
+    caller_id = decode_caller_arg(sys.argv[1]) or "unknown"
 
     msg_base64 = sys.argv[2]
 

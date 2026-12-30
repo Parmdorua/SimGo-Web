@@ -1,23 +1,26 @@
-# 生成的部署文件
-/docker-compose.yml
-duckdns-update.sh
-.simgo-manifest
-.simgo-archive.conf
-scripts/.watchdog-state/
+# 本地环境变量（含密码/Token，绝不能提交）
+.env
 
-# 证书、日志和运行时数据
+# 运行时生成的目录
+data/
 certs/
 logs/
 spool/
 
-# Python
+# 镜像与发布产物
+*.tar
+release/
+
+# Python 缓存
 __pycache__/
 *.pyc
+*.pyo
 
-# macOS
+# 编辑器 / 系统文件
 .DS_Store
+Thumbs.db
+*.swp
 
-# IDE
-*.iml
-.idea/
-.vscode/
+# 宿主机辅助脚本的本地配置与状态
+.simgo-archive.conf
+scripts/.watchdog-state/

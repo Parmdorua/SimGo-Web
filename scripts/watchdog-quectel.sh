@@ -5,7 +5,7 @@
 # classifies every possible driver State value and recovers anomalies by a
 # light-to-heavy chain. See docs/DESIGN.md §18 for the design.
 #
-# Scheduled by setup.sh: */2 via crontab (tag "# SimGo-watchdog").
+# Host-side helper: schedule via crontab on the NAS (e.g. */2 * * * *), see README "宿主机辅助脚本".
 set -u
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

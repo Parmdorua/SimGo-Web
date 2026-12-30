@@ -68,6 +68,25 @@ def parse_vcard(path):
     return contacts
 
 
+def safe_contact_name(name):
+    """联系人名清洗：用于 CSV 与 Asterisk 录音文件名。
+
+    - 去掉控制字符、换行；
+    - 逗号替换为顿号（保持 CSV 无引号格式不破列）；
+    - 路径分隔符和 ``..`` 替换为 ``_``，防止拼接录音路径时越出 monitor 目录；
+    - 去掉文件名/系统敏感字符，压缩空白并限制长度，空名回退为“未知”。
+    """
+    s = "".join(ch for ch in (name or "") if ch >= " " and ch != "\x7f")
+    s = s.replace(",", "、").replace("，", "、")
+    for bad in '/\\:*?"<>|':
+        s = s.replace(bad, "_")
+    s = s.replace("..", "_")
+    s = re.sub(r"\s+", " ", s).strip(" ._")
+    if not s:
+        return "未知"
+    return s[:64]
+
+
 def _clean_number(value):
     num = re.sub(r"\D", "", value)
     return num
@@ -121,7 +140,7 @@ def main():
     # 构造新数据行集合（号码,名字），包含 +86 规范化多行
     new_rows = {}
     for contact in contacts:
-        name = contact["name"] if contact["name"] else "未知"
+        name = safe_contact_name(contact["name"])
         # cell/voice/pref 号码排在前面（rank 小优先）
         for num, _rank in sorted(contact["numbers"], key=lambda x: x[1]):
             for variant in normalize_numbers(num):
@@ -138,7 +157,7 @@ def main():
                     continue
                 num, _, name = line.partition(",")
                 if num:
-                    existing_rows[num] = name
+                    existing_rows[num] = safe_contact_name(name)
 
     merged = dict(existing_rows)
     merged.update(new_rows)  # 新数据覆盖同名旧数据
@@ -147,7 +166,7 @@ def main():
     with open(out_path, "w", encoding="utf-8") as fh:
         fh.write(header + "\n")
         for num in sorted(merged):
-            name = merged[num].replace(",", "、")  # 名字含逗号会破坏 CSV 解析
+            name = safe_contact_name(merged[num])
             fh.write(f"{num},{name}\n")
 
     print(f"导入完成：{len(new_rows)} 条号码写入了 {out_path}（当前总计 {len(merged)} 条）")

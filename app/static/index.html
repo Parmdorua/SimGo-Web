@@ -1,0 +1,374 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#0f5d57">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="SimGo">
+  <meta name="format-detection" content="telephone=no">
+  <title>SimGo 控制台</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/static/icon-180.png">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230f766e'/%3E%3Ctext x='32' y='46' font-size='42' font-family='Arial' font-weight='700' fill='white' text-anchor='middle'%3ES%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<!-- 启动占位：等待会话检查，避免先闪一下界面 -->
+<div id="bootView" class="boot-view" aria-live="polite">
+  <div class="boot-logo" aria-hidden="true">S</div>
+  <p>正在加载…</p>
+</div>
+
+<!-- 登录页：页内整页展示（替代浏览器原生 Basic 账号密码弹窗） -->
+<div id="loginView" class="login-view" hidden>
+  <div class="login-inner">
+    <div class="login-hero">
+      <div class="login-logo" aria-hidden="true">S</div>
+      <h1>SimGo 控制台</h1>
+      <p>号卡 · 通话 · 短信 · 推送，一页管理</p>
+    </div>
+    <form class="login-card" id="loginForm" autocomplete="on" novalidate>
+      <h2>登录</h2>
+      <p class="muted small login-tip">请输入管理员账号和密码；登录状态会在本设备保留 30 天。</p>
+      <label class="login-field">
+        <span>用户名</span>
+        <input id="loginUser" name="username" type="text" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="用户名" maxlength="64">
+      </label>
+      <div class="login-field">
+        <label for="loginPass">密码</label>
+        <div class="login-pass">
+          <input id="loginPass" name="password" type="password" autocomplete="current-password" placeholder="密码" maxlength="128">
+          <button type="button" class="login-eye" id="loginEye" aria-label="显示密码">显示</button>
+        </div>
+      </div>
+      <div class="login-error" id="loginError" role="alert" hidden></div>
+      <button class="btn primary login-submit" id="loginSubmit" type="submit">登录</button>
+    </form>
+    <p class="login-foot">SimGo · 局域网自托管通信控制台</p>
+  </div>
+</div>
+
+<div id="app" hidden>
+  <header class="topbar" id="topbar">
+    <div class="brand">
+      <div class="logo" aria-hidden="true">S</div>
+      <div class="brand-text">
+        <h1 id="viewTitle">拨号</h1>
+        <p id="viewSub">SimGo 控制台</p>
+      </div>
+    </div>
+    <div class="top-status">
+      <span class="chip" id="chipAsterisk">检测中…</span>
+      <span class="top-status-row">
+        <span class="chip" id="chipSims">号卡 —</span>
+        <span class="chip" id="chipModems">模组 —</span>
+      </span>
+    </div>
+  </header>
+
+  <main class="views" id="views">
+    <!-- 拨号 -->
+    <section class="view active" id="view-dial" data-view="dial" aria-label="拨号">
+      <div class="page dial-page">
+        <div class="sim-strip" id="simStrip" role="tablist" aria-label="选择号码卡"></div>
+        <div class="dial-pane">
+          <div class="dial-top">
+            <div class="phone-status">
+              <span class="dot" id="phoneDot"></span>
+              <span class="phone-state-text" id="phoneState">正在检测…</span>
+              <button class="btn tiny ghost" id="phoneRetry" type="button" hidden>重连</button>
+            </div>
+            <div class="phone-remote" id="phoneRemote" hidden></div>
+            <div class="dial-blocked" id="dialBlocked" hidden>
+              <span id="dialBlockedText"></span>
+              <button type="button" class="btn tiny primary" data-act="goto-dash">去仪表盘启用</button>
+            </div>
+            <div class="phone-hint" id="phoneHint"></div>
+          </div>
+          <div class="dial-form" id="phoneIdleRow">
+            <input id="dialInput" type="tel" inputmode="tel" autocomplete="tel" placeholder="输入号码，如 10000" aria-label="拨打的号码">
+            <button class="btn ghost key-del" id="dialBack" type="button" aria-label="删除最后一位" title="删除">⌫</button>
+          </div>
+          <div class="dial-form" id="phoneRingRow" hidden>
+            <button class="btn danger" id="rejectBtn" type="button">拒接</button>
+            <button class="btn primary" id="answerBtn" type="button">接听</button>
+          </div>
+          <div class="dial-form" id="phoneActiveRow" hidden>
+            <button class="btn ghost" id="muteBtn" type="button">静音</button>
+            <span class="call-timer" id="callTimer" hidden>00:00</span>
+            <button class="btn danger" id="hangupBtn" type="button">挂断</button>
+          </div>
+          <div class="dtmf-hint" id="dtmfHint" hidden></div>
+          <div class="dialpad" id="dialpad" role="group" aria-label="号码盘">
+            <button type="button" data-key="1"><b>1</b><small>&nbsp;</small></button>
+            <button type="button" data-key="2"><b>2</b><small>ABC</small></button>
+            <button type="button" data-key="3"><b>3</b><small>DEF</small></button>
+            <button type="button" data-key="4"><b>4</b><small>GHI</small></button>
+            <button type="button" data-key="5"><b>5</b><small>JKL</small></button>
+            <button type="button" data-key="6"><b>6</b><small>MNO</small></button>
+            <button type="button" data-key="7"><b>7</b><small>PQRS</small></button>
+            <button type="button" data-key="8"><b>8</b><small>TUV</small></button>
+            <button type="button" data-key="9"><b>9</b><small>WXYZ</small></button>
+            <button type="button" data-key="*"><b>*</b><small>&nbsp;</small></button>
+            <button type="button" data-key="0"><b>0</b><small>+</small></button>
+            <button type="button" data-key="#"><b>#</b><small>&nbsp;</small></button>
+          </div>
+          <div class="dial-actions">
+            <button class="btn primary call-btn" id="dialBtn" type="button">拨打</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 最近通话 -->
+    <section class="view" id="view-calls" data-view="calls" aria-label="最近通话">
+      <div class="page">
+        <div class="calls-toolbar">
+          <div class="seg" id="callsFilter" role="tablist" aria-label="通话筛选">
+            <button type="button" data-filter="all" class="active">全部</button>
+            <button type="button" data-filter="missed">未接</button>
+          </div>
+          <span class="spacer"></span>
+          <button class="btn tiny ghost" id="callsSelectToggle" type="button">批量管理</button>
+        </div>
+        <div class="calls-toolbar calls-toolbar2">
+          <select id="callsDevice" class="select" aria-label="按号码筛选"></select>
+          <span class="spacer"></span>
+          <button class="btn tiny ghost" id="callsRefresh" type="button">刷新</button>
+        </div>
+        <div class="batch-bar" id="callsBatchBar" hidden>
+          <label class="chk"><input type="checkbox" id="callsSelectAll"> 全选</label>
+          <span class="muted small" id="callsSelectedCount">已选 0 条</span>
+          <span class="spacer"></span>
+          <button class="btn tiny danger" id="callsDeleteSelected" type="button">删除所选</button>
+          <button class="btn tiny ghost" id="callsCancelSelect" type="button">完成</button>
+        </div>
+        <div id="callsList" class="list"></div>
+      </div>
+    </section>
+
+    <!-- 消息 -->
+    <section class="view" id="view-sms" data-view="sms" aria-label="消息">
+      <div class="page">
+        <div class="sms-layout" id="smsLayout">
+          <aside class="threads-pane" id="threadsPane">
+            <div class="toolbar sms-toolbar">
+              <select id="smsDevice" class="select" aria-label="按号码筛选会话"></select>
+              <button class="btn tiny ghost" id="smsRefresh" type="button">刷新</button>
+              <button class="btn tiny ghost" id="smsSelectToggle" type="button">批量管理</button>
+            </div>
+            <div class="batch-bar" id="smsBatchBar" hidden>
+              <label class="chk"><input type="checkbox" id="smsSelectAll"> 全选</label>
+              <span class="muted small" id="smsSelectedCount">已选 0 个会话</span>
+              <span class="spacer"></span>
+              <button class="btn tiny danger" id="smsDeleteSelected" type="button">删除所选</button>
+              <button class="btn tiny ghost" id="smsCancelSelect" type="button">完成</button>
+            </div>
+            <form class="new-thread" id="newThreadForm" autocomplete="off">
+              <input id="newNumber" type="tel" inputmode="tel" placeholder="新短信：输入对方号码" aria-label="新短信号码">
+              <button class="btn tiny primary" type="submit">新建</button>
+            </form>
+            <div id="threadList" class="thread-list"></div>
+          </aside>
+          <section class="chat-pane" id="chatPane">
+            <div class="chat-placeholder" id="chatPlaceholder">
+              <div class="placeholder-icon" aria-hidden="true">✉</div>
+              <p>选择会话，或在上方输入号码开始发送短信</p>
+            </div>
+            <div class="chat" id="chat" hidden>
+              <div class="chat-head">
+                <button class="btn tiny ghost" id="backBtn" type="button">← 返回</button>
+                <div class="chat-peer">
+                  <strong id="chatNumber"></strong>
+                  <span id="chatCount" class="muted small"></span>
+                </div>
+                <button class="btn tiny ghost" id="refreshThread" type="button">刷新</button>
+              </div>
+              <div class="chat-subbar">
+                <label for="smsSendDevice">发送卡</label>
+                <select id="smsSendDevice" class="select small"></select>
+                <span class="muted small" id="smsSendHint"></span>
+              </div>
+              <div class="messages" id="messages" aria-live="polite"></div>
+              <form class="composer" id="composer">
+                <textarea id="smsText" rows="1" placeholder="输入短信内容…" maxlength="1000" aria-label="短信内容"></textarea>
+                <button type="submit" class="btn primary" id="sendBtn">发送</button>
+              </form>
+            </div>
+          </section>
+        </div>
+      </div>
+    </section>
+
+    <!-- 仪表盘 -->
+    <section class="view" id="view-dash" data-view="dash" aria-label="仪表盘">
+      <div class="page">
+        <div class="summary" id="dashSummary"></div>
+
+        <section class="dash-section" id="notifySection">
+          <div class="section-head">
+            <div>
+              <h2>通知设置</h2>
+              <p class="muted small">全局默认规则与推送通道；单个号码卡可在上方卡片内展开单独设置</p>
+            </div>
+          </div>
+
+          <div class="sub-card webpush-card" id="webPushCard">
+            <div class="webpush-head">
+              <div class="webpush-title">
+                <h3>Web App 通知 <span class="tag tag-push">系统通知</span></h3>
+                <p class="muted small">开启后，来电、短信等已启用规则的通知除了上面勾选的通道，还会以系统通知推送到已授权设备。iPhone 需用 https 地址打开并「添加到主屏幕」后从图标启动，打开开关时允许通知。</p>
+              </div>
+              <button type="button" class="switch-btn" id="webPushToggle" role="switch" aria-checked="false" disabled><span class="sw"></span><span id="webPushToggleText">关闭</span></button>
+            </div>
+            <div class="webpush-status" id="webPushStatus">正在读取状态…</div>
+            <div class="webpush-actions">
+              <button type="button" class="btn tiny ghost" id="webPushTest" hidden>发送测试通知</button>
+              <button type="button" class="btn tiny ghost" id="webPushResub" hidden>授权当前设备</button>
+            </div>
+            <pre class="ch-result" id="webPushResult" hidden></pre>
+          </div>
+
+          <details class="sub-card fold-card" id="notifyChannelsCard">
+            <summary class="fold-summary"><h3>推送通道设置</h3><span class="muted small fold-state" id="channelCountState"></span></summary>
+            <div class="fold-body">
+              <div class="sub-actions" style="justify-content:flex-end">
+                <button class="btn tiny primary" id="addBark" type="button">＋ Bark</button>
+                <button class="btn tiny primary" id="addWebhook" type="button">＋ Webhook</button>
+              </div>
+              <div id="channelList" class="channel-list"></div>
+              <p class="muted small hint-line">Bark 使用 <code>服务器/push</code> 推送，支持分组、铃声、级别与持续响铃（call=1）；Webhook 支持 POST / GET / PUT、自定义 Headers 与 JSON 模板（变量写法 <code>{{变量名}}</code>）。</p>
+            </div>
+          </details>
+
+          <details class="sub-card fold-card" id="notifyRulesCard">
+            <summary class="fold-summary"><h3>推送规则设置</h3><span class="muted small fold-state">全局默认</span></summary>
+            <div class="fold-body">
+              <div class="rule-actions" style="justify-content:flex-end">
+                <button class="btn tiny primary" id="saveGlobalRules" type="button">保存默认规则</button>
+              </div>
+              <div id="globalRules" class="rule-list"></div>
+            </div>
+          </details>
+
+          <details class="sub-card fold-card" id="varRefCard">
+            <summary class="fold-summary"><h3>模板变量说明</h3><span class="muted small fold-state"></span></summary>
+            <div class="fold-body">
+              <div id="varRef" class="var-ref-body"></div>
+            </div>
+          </details>
+
+          <details class="sub-card fold-card" id="notifyLogCard">
+            <summary class="fold-summary"><h3>通知记录</h3><span class="muted small fold-state" id="notifyLogState"></span></summary>
+            <div class="fold-body">
+              <div class="rule-actions" style="justify-content:flex-end">
+                <button class="btn tiny ghost" id="reloadNotifyLog" type="button">刷新</button>
+              </div>
+              <div id="notifyLogList" class="log-list"></div>
+            </div>
+          </details>
+        </section>
+
+        <section class="dash-section" id="sysSection">
+          <details class="sub-card fold-card" id="sysInfoCard">
+            <summary class="fold-summary"><h3>系统信息</h3><span class="muted small fold-state">分机、运行时间与访问入口</span></summary>
+            <div class="fold-body">
+              <div class="rule-actions" style="justify-content:flex-end">
+                <button class="btn tiny ghost" id="dashRefresh" type="button">刷新</button>
+              </div>
+              <div id="sysInfo"></div>
+            </div>
+          </details>
+        </section>
+
+        <section class="dash-section" id="oplogSection">
+          <details class="sub-card fold-card" id="oplogCard">
+            <summary class="fold-summary"><h3>操作反馈日志</h3><span class="muted small fold-state" id="oplogState">含自动识别设备日志</span></summary>
+            <div class="fold-body">
+              <div class="rule-actions" style="justify-content:flex-end">
+                <button class="btn tiny ghost" id="oplogRefresh" type="button">刷新</button>
+              </div>
+              <div id="oplogList" class="log-list"></div>
+            </div>
+          </details>
+        </section>
+
+        <div class="dash-foot">
+          <div class="dash-version" id="dashVersion">SimGo</div>
+          <button class="btn tiny ghost" id="logoutBtn" type="button" hidden>退出登录</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- 来电横幅 / 通话中浮条 -->
+  <div class="incoming" id="incomingBanner" hidden>
+    <div class="incoming-info">
+      <span class="incoming-tag">来电</span>
+      <strong id="incomingWho">未知号码</strong>
+    </div>
+    <div class="incoming-actions">
+      <button class="btn danger" id="incomingDecline" type="button">拒接</button>
+      <button class="btn primary" id="incomingAnswer" type="button">接听</button>
+    </div>
+  </div>
+  <div class="callbar" id="activeCallBar" hidden>
+    <div class="callbar-info">
+      <span class="callbar-dot"></span>
+      <strong id="acbWho">—</strong>
+      <span id="acbState" class="muted small">通话中</span>
+    </div>
+    <div class="callbar-actions">
+      <button class="btn tiny ghost" id="acbMute" type="button">静音</button>
+      <button class="btn tiny danger" id="acbHangup" type="button">挂断</button>
+    </div>
+  </div>
+
+  <!-- 底部 4 标签 -->
+  <nav class="tabbar" id="tabbar" aria-label="主导航">
+    <button class="tab active" type="button" data-view="dial">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h3l2 5-2.5 1.5a12 12 0 0 0 6 6L15 14l5 2v3a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/></svg>
+      <span>拨号</span>
+    </button>
+    <button class="tab" type="button" data-view="calls">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+      <span>最近通话</span>
+      <i class="tab-badge" id="tabBadgeCalls" hidden>0</i>
+    </button>
+    <button class="tab" type="button" data-view="sms">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4V5z"/></svg>
+      <span>消息</span>
+      <i class="tab-badge" id="tabBadgeSms" hidden>0</i>
+    </button>
+    <button class="tab" type="button" data-view="dash">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg>
+      <span>仪表盘</span>
+    </button>
+  </nav>
+</div>
+
+<audio id="remoteAudio" autoplay playsinline></audio>
+<div class="toast" id="toast" role="status"></div>
+<div class="sig-pop" id="sigPop" hidden role="dialog" aria-label="信号强度说明"></div>
+
+<!-- 确认 / 详情弹窗 -->
+<div class="modal-backdrop" id="modalBackdrop" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <h3 id="modalTitle"></h3>
+    <p id="modalMessage"></p>
+    <pre id="modalPre" hidden></pre>
+    <div class="modal-actions">
+      <button class="btn ghost" id="modalCancel" type="button">取消</button>
+      <button class="btn primary" id="modalOk" type="button">确定</button>
+    </div>
+  </div>
+</div>
+
+<script src="/static/sip.min.js"></script>
+<script src="/static/call.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>
